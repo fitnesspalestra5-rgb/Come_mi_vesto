@@ -9,6 +9,7 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
+  enterApp: () => Promise<{ error: string | null }>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -45,8 +46,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
   };
 
+  const enterApp = async () => {
+    if (session) return { error: null };
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) return { error: mapAuthError(error.message) };
+    if (!data.session) return { error: 'Non riesco ad avviare l’accesso automatico. Riprova.' };
+    setSession(data.session);
+    return { error: null };
+  };
+
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, signIn, signUp, signOut, enterApp }}>
       {children}
     </AuthContext.Provider>
   );
