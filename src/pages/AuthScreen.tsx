@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { Shirt, Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { Shirt, Mail, Lock, ArrowRight, Eye, EyeOff, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { BG } from '@/lib/backgrounds';
 
-export function AuthScreen() {
+interface Props {
+  onClose?: () => void;
+}
+
+export function AuthScreen({ onClose }: Props) {
   const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signup');
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -26,6 +30,11 @@ export function AuthScreen() {
     <div className="relative min-h-screen flex flex-col">
       <img src={BG.welcome} alt="" className="absolute inset-0 w-full h-full object-cover" />
       <div className="absolute inset-0 overlay-scrim" />
+      {onClose && (
+        <button onClick={onClose} className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] z-20 p-2 rounded-full bg-cream-50/90 text-cream-700" aria-label="Torna alla Home">
+          <X size={20} />
+        </button>
+      )}
 
       <div className="relative z-10 flex-1 flex flex-col justify-end px-6 pb-10 pt-[calc(4rem+env(safe-area-inset-top))] max-w-md mx-auto w-full">
         <div className="mb-8 animate-fade-up">

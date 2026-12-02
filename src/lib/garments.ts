@@ -18,7 +18,13 @@ export function useGarments() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!userId) return;
+    setLoading(true);
+    if (!userId) {
+      setGarments([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     const { data, error } = await supabase
       .from('garments')
       .select('*')
@@ -31,10 +37,13 @@ export function useGarments() {
       setGarments(await withSignedUrls((data ?? []) as Garment[]));
     }
     setLoading(false);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      load();
+      return;
+    }
     load();
     const channel = supabase
       .channel(`garments-${userId}`)

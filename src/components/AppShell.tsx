@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useRouter } from '@/lib/router';
@@ -9,10 +10,18 @@ import { ColoriPage } from '@/pages/ColoriPage';
 import { MeteoPage } from '@/pages/MeteoPage';
 import { PreferitiPage } from '@/pages/PreferitiPage';
 import { BG } from '@/lib/backgrounds';
+import { AuthScreen } from '@/pages/AuthScreen';
 
 export function AppShell() {
   const { route, navigate } = useRouter();
   const { user, signOut } = useAuth();
+  const [showAuth, setShowAuth] = useState(false);
+
+  useEffect(() => {
+    if (user) setShowAuth(false);
+  }, [user]);
+
+  if (showAuth) return <AuthScreen onClose={() => setShowAuth(false)} />;
 
   return (
     <div className="min-h-screen bg-gradient-warm">
@@ -31,10 +40,18 @@ export function AppShell() {
             Come mi vesto?
           </button>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-cream-600 truncate max-w-[140px]">{user?.email}</span>
-            <button onClick={signOut} className="p-2 rounded-lg text-cream-600 hover:bg-cream-100" aria-label="Esci">
-              <LogOut size={18} />
-            </button>
+            {user ? (
+              <>
+                <span className="text-xs text-cream-600 truncate max-w-[140px]">{user.email}</span>
+                <button onClick={signOut} className="p-2 rounded-lg text-cream-600 hover:bg-cream-100" aria-label="Esci">
+                  <LogOut size={18} />
+                </button>
+              </>
+            ) : (
+              <button onClick={() => setShowAuth(true)} className="text-sm font-medium text-terracotta-700 hover:text-terracotta-800">
+                Accedi
+              </button>
+            )}
           </div>
         </div>
 
