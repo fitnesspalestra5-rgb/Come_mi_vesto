@@ -49,8 +49,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const enterApp = async () => {
     if (session) return { error: null };
     const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) return { error: mapAuthError(error.message) };
-    if (!data.session) return { error: 'Non riesco ad avviare l’accesso automatico. Riprova.' };
+    if (error) {
+      console.error('Accesso automatico Supabase non riuscito:', error.message);
+      return { error: mapAuthError(error.message) };
+    }
+    if (!data.session) {
+      console.error('Accesso automatico Supabase senza sessione:', data);
+      return { error: 'Non riesco ad avviare l’accesso automatico. Riprova.' };
+    }
     setSession(data.session);
     return { error: null };
   };
@@ -63,10 +69,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 function mapAuthError(msg: string): string {
+  const normalized = msg.toLowerCase();
+  if (normalized.includes('anonymous sign-ins are disabled')) {
+    return 'L’accesso automatico non è abilitato su Supabase.';
+  }
+  if (normalized.includes('failed to fetch') || normalized.includes('network')) {
+    return 'Supabase non è raggiungibile. Controlla la connessione e riprova.';
+  }
+  if (normalized.includes('invalid api key')) {
+    return 'La configurazione Supabase non è valida.';
+  }
   if (msg.includes('Invalid login credentials')) return 'Credenziali non valide. Controlla email e password.';
   if (msg.includes('User already registered')) return 'Esiste già un account con questa email.';
   if (msg.includes('Password should be at least')) return 'La password deve avere almeno 6 caratteri.';
-  return 'Si è verificato un errore. Riprova.';
+  return 'Accesso automatico non riuscito. Riprova e controlla la console per il dettaglio.';
 }
 
 export function useAuth(): AuthContextValue {
