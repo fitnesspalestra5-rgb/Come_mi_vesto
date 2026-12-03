@@ -1,4 +1,4 @@
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useRouter } from '@/lib/router';
 import { BottomNav } from '@/components/BottomNav';
@@ -8,6 +8,7 @@ import { OutfitPage } from '@/pages/OutfitPage';
 import { ColoriPage } from '@/pages/ColoriPage';
 import { MeteoPage } from '@/pages/MeteoPage';
 import { PreferitiPage } from '@/pages/PreferitiPage';
+import { ImpostazioniPage } from '@/pages/ImpostazioniPage';
 import { BG } from '@/lib/backgrounds';
 
 export function AppShell() {
@@ -31,6 +32,13 @@ export function AppShell() {
             Come mi vesto?
           </button>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate('impostazioni')}
+              className={`p-2 rounded-lg hover:bg-cream-100 ${route === 'impostazioni' ? 'text-terracotta-600 bg-cream-100' : 'text-cream-600'}`}
+              aria-label="Impostazioni"
+            >
+              <Settings size={18} />
+            </button>
             {user && (
               <>
                 {user.email && <span className="text-xs text-cream-600 truncate max-w-[140px]">{user.email}</span>}
@@ -49,6 +57,7 @@ export function AppShell() {
           {route === 'colori' && <ColoriPage />}
           {route === 'meteo' && <MeteoPage />}
           {route === 'preferiti' && <PreferitiPage />}
+          {route === 'impostazioni' && <ImpostazioniPage />}
         </main>
 
         <BottomNav />

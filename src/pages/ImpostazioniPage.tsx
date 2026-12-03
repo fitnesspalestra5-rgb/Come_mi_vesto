@@ -8,10 +8,16 @@ import {
   readBackupFile,
   summarizeBackup,
   applyBackup,
-  type BackupFile,
+  type BackupData,
   type BackupSummary,
   type ImportResult,
 } from '@/lib/backup';
+
+interface PendingBackup {
+  data: BackupData;
+  photos: Record<string, Uint8Array>;
+  summary: BackupSummary;
+}
 
 type Message = { tone: 'info' | 'warn' | 'error'; text: string } | null;
 
@@ -19,7 +25,7 @@ export function ImpostazioniPage() {
   const { garments, reload } = useGarments();
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [pending, setPending] = useState<{ backup: BackupFile; summary: BackupSummary } | null>(null);
+  const [pending, setPending] = useState<PendingBackup | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -45,8 +51,8 @@ export function ImpostazioniPage() {
     if (!file) return;
     setMessage(null);
     try {
-      const backup = await readBackupFile(file);
-      setPending({ backup, summary: summarizeBackup(backup) });
+      const { data, photos } = await readBackupFile(file);
+      setPending({ data, photos, summary: summarizeBackup(data, photos) });
     } catch (err) {
       console.error('[Backup] lettura file non riuscita', err);
       setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'File non leggibile.' });
@@ -60,7 +66,7 @@ export function ImpostazioniPage() {
     setImporting(true);
     setMessage(null);
     try {
-      const result: ImportResult = await applyBackup(pending.backup);
+      const result: ImportResult = await applyBackup(pending.data, pending.photos);
       const parts: string[] = [`Ripristino completato: ${result.added} cap${result.added === 1 ? 'o aggiunto' : 'i aggiunti'}`];
       if (result.duplicates) parts.push(`${result.duplicates} già presenti (saltati)`);
       if (result.failed) parts.push(`${result.failed} non riusciti`);

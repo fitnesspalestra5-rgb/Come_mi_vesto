@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export type Route = 'home' | 'guardaroba' | 'outfit' | 'preferiti' | 'meteo' | 'colori';
+export type Route = 'home' | 'guardaroba' | 'outfit' | 'preferiti' | 'meteo' | 'colori' | 'impostazioni';
 
 interface RouterValue {
   route: Route;
@@ -18,7 +18,7 @@ function parseHash(): { route: Route; params: Record<string, string> } {
   if (query) {
     new URLSearchParams(query).forEach((v, k) => (params[k] = v));
   }
-  const valid: Route[] = ['home', 'guardaroba', 'outfit', 'preferiti', 'meteo', 'colori'];
+  const valid: Route[] = ['home', 'guardaroba', 'outfit', 'preferiti', 'meteo', 'colori', 'impostazioni'];
   return { route: valid.includes(route) ? route : 'home', params };
 }
 

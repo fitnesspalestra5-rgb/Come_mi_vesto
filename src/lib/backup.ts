@@ -1,13 +1,11 @@
 import { supabase, GARMENTS_BUCKET } from '@/lib/supabase';
 import { getSignedImageUrl } from '@/lib/images';
+import { zipSync, unzipSync, strFromU8, strToU8 } from 'fflate';
 
 const BACKUP_TYPE = 'come-mi-vesto-backup';
-const BACKUP_VERSION = 1;
-
-interface BackupPhoto {
-  ref: string;
-  data: string; // data URL base64
-}
+const BACKUP_VERSION = 2;
+const DATA_FILE = 'dati.json';
+const PHOTO_DIR = 'fotografie';
 
 interface BackupGarment {
   local_id: string;
@@ -22,7 +20,7 @@ interface BackupGarment {
   avatar_section: string | null;
   favorite: boolean;
   created_at: string;
-  photo_ref: number | null;
+  photo_file: string | null;
 }
 
 interface BackupOutfitItem {
@@ -41,12 +39,11 @@ interface BackupOutfit {
   items: BackupOutfitItem[];
 }
 
-export interface BackupFile {
+export interface BackupData {
   type: string;
   version: number;
   created_at: string;
   garments: BackupGarment[];
-  photos: BackupPhoto[];
   outfits: BackupOutfit[];
 }
 
@@ -69,7 +66,11 @@ export async function createBackup(): Promise<Blob> {
   if (userError || !userData?.user) throw new Error('Sessione non attiva. Riapri l\'app e riprova.');
   const userId = userData.user.id;
 
-  const garmentsRes = await supabase.from('garments').select('*').eq('user_id', userId).order('created_at', { ascending: true });
+  const garmentsRes = await supabase
+    .from('garments')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
   if (garmentsRes.error) throw new Error('Lettura del guardaroba non riuscita.');
   const garments = (garmentsRes.data ?? []) as {
     id: string; name: string; category: string; color: string; color_hex: string;
@@ -89,15 +90,20 @@ export async function createBackup(): Promise<Blob> {
   if (itemsRes.error) throw new Error('Lettura dei collegamenti outfit non riuscita.');
   const items = (itemsRes.data ?? []) as { outfit_id: string; garment_id: string; role: string }[];
 
-  const photos: BackupPhoto[] = [];
+  const files: Record<string, Uint8Array> = {};
   const backupGarments: BackupGarment[] = [];
+  let photoCount = 0;
+
   for (const g of garments) {
-    let photoRef: number | null = null;
+    let photoFile: string | null = null;
     if (g.image_path) {
-      const dataUrl = await fetchPhotoDataUrl(g.image_path);
-      if (dataUrl) {
-        photoRef = photos.length;
-        photos.push({ ref: g.image_path, data: dataUrl });
+      const bytes = await fetchPhotoBytes(g.image_path);
+      if (bytes) {
+        const idx = ++photoCount;
+        const extMatch = g.image_path.match(/\.([a-z0-9]+)$/i);
+        const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+        photoFile = `capo-${String(idx).padStart(4, '0')}.${ext}`;
+        files[`${PHOTO_DIR}/${photoFile}`] = bytes;
       }
     }
     backupGarments.push({
@@ -113,7 +119,7 @@ export async function createBackup(): Promise<Blob> {
       avatar_section: g.avatar_section,
       favorite: g.favorite,
       created_at: g.created_at,
-      photo_ref: photoRef,
+      photo_file: photoFile,
     });
   }
 
@@ -130,59 +136,71 @@ export async function createBackup(): Promise<Blob> {
       .map((it) => ({ garment_local_id: it.garment_id, role: it.role })),
   }));
 
-  const backup: BackupFile = {
+  const data: BackupData = {
     type: BACKUP_TYPE,
     version: BACKUP_VERSION,
     created_at: new Date().toISOString(),
     garments: backupGarments,
-    photos,
     outfits: backupOutfits,
   };
-  return new Blob([JSON.stringify(backup)], { type: 'application/json' });
+  files[DATA_FILE] = strToU8(JSON.stringify(data));
+  return new Blob([zipSync(files)], { type: 'application/zip' });
 }
 
 export function downloadBackup(blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `backup-come-mi-vesto-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `backup-come-mi-vesto-${new Date().toISOString().slice(0, 10)}.zip`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function readBackupFile(file: File): Promise<BackupFile> {
+export async function readBackupFile(file: File): Promise<{ data: BackupData; photos: Record<string, Uint8Array> }> {
+  let zip: Record<string, Uint8Array>;
+  try {
+    zip = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    throw new Error('File non valido: non è un archivio ZIP di backup.');
+  }
+  const entry = zip[DATA_FILE];
+  if (!entry) throw new Error('File non valido: manca il file dei dati nel backup.');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await file.text());
+    parsed = JSON.parse(strFromU8(entry));
   } catch {
+    throw new Error('File non valido: i dati del backup non sono leggibili.');
+  }
+  const d = parsed as BackupData | null;
+  if (!d || d.type !== BACKUP_TYPE || !Array.isArray(d.garments)) {
     throw new Error('File non valido: non è un backup di Come mi vesto?.');
   }
-  const b = parsed as BackupFile | null;
-  if (!b || b.type !== BACKUP_TYPE || !Array.isArray(b.garments)) {
-    throw new Error('File non valido: non è un backup di Come mi vesto?.');
+  const photos: Record<string, Uint8Array> = {};
+  for (const [key, value] of Object.entries(zip)) {
+    if (key.startsWith(`${PHOTO_DIR}/`) && !key.endsWith('/')) photos[key] = value;
   }
   return {
-    ...b,
-    photos: Array.isArray(b.photos) ? b.photos : [],
-    outfits: Array.isArray(b.outfits) ? b.outfits : [],
+    data: { ...d, outfits: Array.isArray(d.outfits) ? d.outfits : [] },
+    photos,
   };
 }
 
-export function summarizeBackup(backup: BackupFile): BackupSummary {
+export function summarizeBackup(data: BackupData, photos: Record<string, Uint8Array>): BackupSummary {
   return {
-    createdAt: backup.created_at ?? null,
-    garments: backup.garments.length,
-    outfits: backup.outfits.length,
-    photos: backup.photos.length,
+    createdAt: data.created_at ?? null,
+    garments: data.garments.length,
+    outfits: data.outfits.length,
+    photos: Object.keys(photos).length,
   };
 }
 
 // Ripristina i dati nel guardaroba dell'utente corrente: mai cancellazioni,
 // solo aggiunte; i duplicati (stesso nome, categoria e colore) vengono saltati.
 export async function applyBackup(
-  backup: BackupFile,
+  data: BackupData,
+  photos: Record<string, Uint8Array>,
   onProgress?: (done: number, total: number) => void
 ): Promise<ImportResult> {
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -201,10 +219,10 @@ export async function applyBackup(
   let added = 0;
   let duplicates = 0;
   let failed = 0;
-  const total = backup.garments.length;
+  const total = data.garments.length;
 
-  for (let i = 0; i < backup.garments.length; i++) {
-    const bg = backup.garments[i];
+  for (let i = 0; i < data.garments.length; i++) {
+    const bg = data.garments[i];
     try {
       const key = keyOf(bg.name, bg.category, bg.color);
       const alreadyThere = known.get(key);
@@ -213,10 +231,10 @@ export async function applyBackup(
         duplicates++;
       } else {
         let imagePath: string | null = null;
-        const photo = bg.photo_ref != null ? backup.photos[bg.photo_ref] : undefined;
-        if (photo?.data) {
-          const blob = dataUrlToBlob(photo.data);
-          if (blob) imagePath = await uploadImportedPhoto(blob, userId);
+        const photoBytes = bg.photo_file ? photos[`${PHOTO_DIR}/${bg.photo_file}`] : undefined;
+        if (photoBytes) {
+          const blob = new Blob([photoBytes], { type: bg.photo_file?.endsWith('.png') ? 'image/png' : 'image/jpeg' });
+          imagePath = await uploadImportedPhoto(blob, userId);
         }
         const insertRes = await supabase
           .from('garments')
@@ -254,7 +272,7 @@ export async function applyBackup(
   }
 
   let outfitsAdded = 0;
-  for (const o of backup.outfits) {
+  for (const o of data.outfits) {
     const outfitRes = await supabase
       .from('outfits')
       .insert({
@@ -285,19 +303,14 @@ export async function applyBackup(
   return { added, duplicates, outfitsAdded, failed };
 }
 
-async function fetchPhotoDataUrl(path: string): Promise<string | null> {
+// Scarica la foto tramite URL firmato (o percorso pubblico degli asset statici).
+async function fetchPhotoBytes(path: string): Promise<Uint8Array | null> {
   try {
     const url = path.startsWith('/') ? path : await getSignedImageUrl(path);
     if (!url) return null;
     const res = await fetch(url);
     if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
+    return new Uint8Array(await res.arrayBuffer());
   } catch {
     return null;
   }
@@ -314,17 +327,4 @@ async function uploadImportedPhoto(blob: Blob, userId: string): Promise<string |
     return null;
   }
   return path;
-}
-
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  try {
-    const [meta, b64] = dataUrl.split(',');
-    const mime = meta.match(/data:(.*?);/)?.[1] || 'image/jpeg';
-    const bin = atob(b64);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    return new Blob([arr], { type: mime });
-  } catch {
-    return null;
-  }
 }
