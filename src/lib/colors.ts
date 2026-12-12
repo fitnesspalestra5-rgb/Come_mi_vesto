@@ -88,76 +88,235 @@ function hueDistance(a: number, b: number): number {
   return Math.min(d, 360 - d);
 }
 
-export const MAX_HARMONY_COLORS = 8;
+// ---- Motore di abbinamento cromatico (cerchio di Itten, deterministico) ----
+
+type ColorKind = 'chiaro' | 'scuro' | 'vivace';
+
+interface ClassedColor {
+  color: NamedColor;
+  h: number;
+  s: number;
+  l: number;
+  kind: ColorKind;
+  neutral: boolean;
+}
+
+export interface ColorMatch {
+  category: string;
+  colors: NamedColor[];
+  reason: string;
+  score: number;
+}
+
+export interface ColorAdvice {
+  baseName: string;
+  twoColor: ColorMatch[];
+  threeColor: ColorMatch[];
+}
 
 const NEUTRAL_SATURATION = 0.15;
-const HARMONY_HUE_OFFSETS = [30, 150, 180, 210, 330];
-const TRIAD_HUE_OFFSETS = [120, 240];
 
-export interface ColorHarmony {
-  colors: NamedColor[];
-  description: string;
-}
-
-function scoreAgainstChromaticBase(
-  base: { h: number; s: number; l: number },
-  candidate: { h: number; s: number; l: number },
-): number | null {
-  if (candidate.s < NEUTRAL_SATURATION) {
-    return 60 + Math.abs(candidate.l - base.l) * 40;
-  }
-
-  const dh = hueDistance(base.h, candidate.h);
-  const dl = Math.abs(candidate.l - base.l);
-
-  if (dh < 20 && dl < 0.2) return null;
-  if (base.s > 0.5 && candidate.s > 0.5 && dh > 50 && dh < 130) return null;
-
-  const offsetDiff = Math.min(
-    ...HARMONY_HUE_OFFSETS.map((o) => Math.abs(dh - o)),
-    ...TRIAD_HUE_OFFSETS.map((o) => Math.abs(dh - o) + 15),
-  );
-  return 100 - offsetDiff * 2 + Math.min(dl, 0.4) * 20;
-}
-
-function scoreAgainstNeutralBase(
-  base: { h: number; s: number; l: number },
-  candidate: { h: number; s: number; l: number },
-): number | null {
-  const dl = Math.abs(candidate.l - base.l);
-  if (candidate.s < NEUTRAL_SATURATION) {
-    return dl < 0.08 ? null : 55 + dl * 40;
-  }
-  return 60 + candidate.s * 40 + dl * 20;
-}
-
-// Suggerisce fino a MAX_HARMONY_COLORS colori coordinati con un colore di base.
-export function suggestHarmony(baseHex: string): ColorHarmony {
-  const base = hslOf(baseHex);
-  const baseIsNeutral = base.s < NEUTRAL_SATURATION;
-  const scoreFn = baseIsNeutral ? scoreAgainstNeutralBase : scoreAgainstChromaticBase;
-
-  const colors = NAMED_COLORS
-    .filter((c) => c.hex.toLowerCase() !== baseHex.toLowerCase())
-    .map((c) => ({ color: c, score: scoreFn(base, hslOf(c.hex)) }))
-    .filter((x): x is { color: NamedColor; score: number } => x.score !== null)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_HARMONY_COLORS)
-    .map((x) => x.color);
-
-  if (baseIsNeutral) {
-    return {
-      colors,
-      description:
-        'Essendo un colore neutro, si abbina bene con toni caldi e colori accesi, oppure con altri neutri a contrasto di luminosità.',
-    };
-  }
-
-  return {
-    colors,
-    description:
-      'Gli abbinamenti sono ordinati per affinità: prima i toni vicini e armonici, poi quelli a contrasto e i colori che bilanciano l\'insieme.',
+function classify(hex: string): ClassedColor {
+  const { h, s, l } = hslOf(hex);
+  const color = NAMED_COLORS.find((c) => c.hex.toLowerCase() === hex.toLowerCase()) ?? {
+    name: colorNameFromHex(hex),
+    hex,
   };
+  // Bianco e nero (luminosità estrema) sono neutri a tutti gli effetti, come i grigi.
+  const neutral = s < NEUTRAL_SATURATION || l > 0.92 || l < 0.08;
+  let kind: ColorKind;
+  if (neutral) kind = l >= 0.5 ? 'chiaro' : 'scuro';
+  else if (l >= 0.62) kind = 'chiaro';
+  else if (l <= 0.35) kind = 'scuro';
+  else if (s >= 0.45) kind = 'vivace';
+  else kind = l >= 0.48 ? 'chiaro' : 'scuro';
+  return { color, h, s, l, kind, neutral };
+}
+
+// Punteggio di un candidato contro la base: premia le armonie di Itten
+// (complementari, triadiche, affini) e i contrasti di luminosità netti.
+function candidateScore(base: ClassedColor, c: ClassedColor): number | null {
+  const dh = hueDistance(base.h, c.h);
+  const dl = Math.abs(c.l - base.l);
+
+  // Tonalità troppo simili e stessa luminosità: accostamento piatto, da evitare
+  // salvo differenze nettamente riconoscibili.
+  if (dh < 20 && (dl < 0.18 || (base.neutral && c.neutral))) return null;
+
+  let score: number;
+  if (c.neutral || base.neutral) {
+    // Neutro + cromatico: buona accoppiata, meglio se c'è contrasto di luminosità.
+    score = 62 + c.s * 25 + Math.min(dl, 0.5) * 40;
+  } else if (dh >= 160 && dh <= 200) {
+    // Complementari: opposti nel cerchio di Itten, la coppia più energica.
+    score = 95 + Math.min(dl, 0.4) * 15;
+  } else if ((dh >= 110 && dh <= 130) || (dh >= 230 && dh <= 250)) {
+    // Triadica: armonia viva ma equilibrata.
+    score = 78;
+  } else if (dh >= 25 && dh < 70) {
+    // Colori affine (analoghi) ma distinti: eleganti se la luminosità cambia.
+    score = dl > 0.15 ? 72 : 40;
+  } else if (dh >= 200 && dh < 230) {
+    score = 70;
+  } else if (dh >= 70 && dh < 110) {
+    // Zona di transizione poco consigliabile tra colori saturi.
+    score = base.s > 0.5 && c.s > 0.5 ? 25 : 55;
+  } else {
+    score = 50 + Math.min(dl, 0.4) * 20;
+  }
+
+  if (c.kind === 'vivace') score += 6;
+  return score;
+}
+
+// Regole specifiche richieste per nero, marrone e grigio.
+function specialAdjustment(baseName: string, c: ClassedColor): number {
+  const name = c.color.name;
+  if (baseName === 'nero') {
+    const preferred = ['bianco', 'crema', 'grigio', 'antracite', 'cammello', 'bordeaux', 'verde', 'sabbia'];
+    if (preferred.includes(name)) return 45;
+    // Blu navy e marrone medio col nero: meglio evitare.
+    if (name === 'blu') return -55;
+    if (name === 'marrone' || name === 'rust') return c.l <= 0.25 || c.l >= 0.55 ? 10 : -55;
+  }
+  if (baseName === 'marrone') {
+    const preferred = ['blu', 'beige', 'crema', 'bianco', 'oliva', 'rosa', 'sabbia'];
+    if (preferred.includes(name)) return 45;
+    // Col nero solo marroni molto chiari o molto scuri.
+    if (name === 'nero') return -60;
+    if (name === 'antracite') return -20;
+  }
+  if (baseName === 'grigio') {
+    const preferred = ['bianco', 'nero', 'blu', 'bordeaux', 'rosa', 'senape', 'antracite'];
+    if (preferred.includes(name)) return 45;
+  }
+  return 0;
+}
+
+const PAIR_LABELS: Record<string, string> = {
+  'chiaro|chiaro': 'Chiaro + chiaro',
+  'chiaro|scuro': 'Chiaro + scuro',
+  'scuro|scuro': 'Scuro + scuro',
+  'chiaro|vivace': 'Chiaro + vivace',
+  'scuro|vivace': 'Scuro + vivace',
+};
+
+function pairCategory(a: ColorKind, b: ColorKind): string | null {
+  const key = [a, b].sort().join('|');
+  return PAIR_LABELS[key] ?? null;
+}
+
+function kindCount(list: ColorKind[], kind: ColorKind): number {
+  return list.filter((k) => k === kind).length;
+}
+
+function pairReason(base: ClassedColor, c: ClassedColor): string {
+  const dh = base.neutral || c.neutral ? null : hueDistance(base.h, c.h);
+  if (dh !== null && dh >= 160 && dh <= 200) {
+    return 'Complementari nel cerchio di Itten: opposite in tonalità, si valorizzano a vicenda.';
+  }
+  if (base.neutral && c.kind === 'vivace') return 'Il neutro lascia spazio al colore vivo, risultato moderno ed equilibrato.';
+  if (base.neutral && c.neutral) return 'Neutri con luminosità diversa: unione discreta e sempre elegante.';
+  if (base.kind === 'scuro' && c.kind === 'scuro') return 'Due fondi scuri che si reggono, se le tonalità restano distinte.';
+  if (base.kind === 'chiaro' && c.kind === 'chiaro') return 'Toni chiari vicini in luminosità: effetto morbido e tono su tono.';
+  if (c.kind === 'vivace') return base.kind === 'scuro'
+    ? 'Il colore acceso risalta su fondo scuro senza sovrastare.'
+    : 'Il colore acceso porta energia a una base chiara.';
+  if (base.kind === 'chiaro' && c.kind === 'scuro') return 'Contrasto classico tra chiaro e scuro, sicuro e definito.';
+  return 'Contrasto di luminosità netto: i due colori si distinguono con chiarezza.';
+}
+
+function comboReason(base: ClassedColor, vivace: ClassedColor): string {
+  const dh = base.neutral ? null : hueDistance(base.h, vivace.h);
+  if (dh !== null && dh >= 160 && dh <= 200) {
+    return 'Il vivace è il complementare della base: schema a tre bilanciato secondo Itten.';
+  }
+  return 'La base e il tono d\'appoggio reggono l\'insieme, il colore vivo completa il look.';
+}
+
+// Suggerimenti per un colore base: abbinamenti a 2 e a 3 colori, ordinati per
+// armonia (prima le armonie di Itten, poi i contrasti).
+export function suggestPairings(baseHex: string): ColorAdvice {
+  const base = classify(baseHex);
+  const baseName = base.color.name;
+
+  const candidates = NAMED_COLORS
+    .filter((c) => c.hex.toLowerCase() !== baseHex.toLowerCase())
+    .map((hex_color) => classify(hex_color.hex))
+    .map((c) => ({ c, score: candidateScore(base, c) }))
+    .filter((x): x is { c: ClassedColor; score: number } => x.score !== null)
+    .map((x) => ({ ...x, score: x.score + specialAdjustment(baseName, x.c) }))
+    .sort((a, b) => b.score - a.score);
+
+  // --- Abbinamenti a 2 colori: il miglior candidato per ciascuna categoria ---
+  const twoColor: ColorMatch[] = [];
+  const usedTwo = new Set<string>();
+  for (const [key, label] of Object.entries(PAIR_LABELS)) {
+    const [k1, k2] = key.split('|');
+    if (base.kind !== k1 && base.kind !== k2) continue;
+    const other = base.kind === k1 && k1 !== k2 ? k2 : base.kind === k2 ? k1 : k2;
+    const best = candidates.find(({ c }) => c.kind === other && !usedTwo.has(c.color.hex));
+    if (!best) continue;
+    usedTwo.add(best.c.color.hex);
+    twoColor.push({
+      category: label,
+      colors: [best.c.color],
+      reason: pairReason(base, best.c),
+      score: best.score,
+    });
+  }
+  twoColor.sort((a, b) => b.score - a.score);
+
+  // --- Abbinamenti a 3 colori: base + toni d'appoggio, con un colore vivace ---
+  const threeColor: ColorMatch[] = [];
+  const schemes: { label: string; needed: [ColorKind, ColorKind] }[] = [
+    { label: 'Chiaro + scuro + vivace', needed: ['chiaro', 'scuro'] },
+    { label: 'Chiaro + chiaro + vivace', needed: ['chiaro', 'chiaro'] },
+    { label: 'Scuro + scuro + vivace', needed: ['scuro', 'scuro'] },
+  ];
+  const usedThree = new Set<string>(usedTwo);
+
+  for (const scheme of schemes) {
+    // Tipi che la base deve ancora completare: la base copre il proprio tipo,
+    // e una base vivace copre anche lo slot del vivace.
+    const supports: ColorKind[] = [...scheme.needed];
+    let baseIdx = supports.indexOf(base.kind);
+    if (baseIdx === -1 && base.kind === 'vivace') baseIdx = supports.indexOf('vivace');
+    if (baseIdx === -1) continue;
+    supports.splice(baseIdx, 1);
+
+    // Il vivace: preferibilmente complementare alla base, tranne se la base
+    // stessa è il vivace dello schema.
+    const needVivace = kindCount(supports, 'vivace') > 0;
+    const vivace = needVivace
+      ? candidates.find(({ c }) => c.kind === 'vivace' && !usedThree.has(c.color.hex))
+      : null;
+    if (needVivace && !vivace) continue;
+
+    const supportPicks: ClassedColor[] = vivace ? [vivace.c] : [];
+    const localUsed = new Set(supportPicks.map((p) => p.color.hex));
+    const rests = supports.filter((k, i) => !(k === 'vivace' && vivace && i === supports.indexOf('vivace')));
+    for (const kind of rests) {
+      const pick = candidates.find(({ c }) => c.kind === kind && !localUsed.has(c.color.hex) && !usedThree.has(c.color.hex));
+      if (!pick) break;
+      supportPicks.push(pick.c);
+      localUsed.add(pick.c.color.hex);
+    }
+    if (supportPicks.length < supports.length) continue;
+
+    for (const p of supportPicks) usedThree.add(p.color.hex);
+
+    const vivid = vivace ? vivace.c : base;
+    threeColor.push({
+      category: scheme.label,
+      colors: supportPicks.map((p) => p.color),
+      reason: comboReason(base, vivid),
+      score: (vivace ? vivace.score : 80) + 5,
+    });
+  }
+  threeColor.sort((a, b) => b.score - a.score);
+
+  return { baseName, twoColor, threeColor };
 }
 
 // Contrasto leggibilità per testo su sfondo

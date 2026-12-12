@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { Palette, Sparkles, Camera, Image as ImageIcon } from 'lucide-react';
 import { PageHeader, EmptyState, Banner, Spinner } from '@/components/ui';
 import { useGarments } from '@/lib/garments';
-import { suggestHarmony, readableTextColor, NAMED_COLORS } from '@/lib/colors';
+import { suggestPairings, readableTextColor, colorNameFromHex, NAMED_COLORS } from '@/lib/colors';
 import { analyzeColorPhoto, type ColorAnalysisResult } from '@/lib/ai';
 import { compressImage } from '@/lib/images';
 
@@ -24,7 +24,7 @@ export function ColoriPage() {
     }
   }, [garments, selected, aiResult]);
 
-  const harmony = useMemo(() => suggestHarmony(selected || customHex), [selected, customHex]);
+  const advice = useMemo(() => suggestPairings(selected || customHex), [selected, customHex]);
 
   const onPickPhoto = async (file: File) => {
     setPhotoBusy(true);
@@ -108,7 +108,7 @@ export function ColoriPage() {
             </div>
             <div className="rounded-2xl p-4 mb-4 text-center" style={{ backgroundColor: activeBaseHex, color: readableTextColor(activeBaseHex) }}>
               <p className="text-xs uppercase tracking-wide opacity-80">Colore base</p>
-              <p className="font-display text-xl capitalize">{activeBaseName ?? 'Colore'}</p>
+              <p className="font-display text-xl capitalize">{activeBaseName ?? colorNameFromHex(activeBaseHex)}</p>
               <p className="text-xs uppercase opacity-80 mt-0.5">{activeBaseHex}</p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -123,7 +123,7 @@ export function ColoriPage() {
               ))}
             </div>
             <p className="text-sm text-cream-700 mt-4 leading-relaxed">
-              Abbinamenti generati da Gemini in base al colore fotografato.
+              Abbinamenti calcolati automaticamente dal colore riconosciuto da Gemini.
             </p>
           </div>
         )}
@@ -178,22 +178,70 @@ export function ColoriPage() {
 
             <div className="rounded-2xl p-4 mb-4 text-center" style={{ backgroundColor: selected || customHex, color: readableTextColor(selected || customHex) }}>
               <p className="text-xs uppercase tracking-wide opacity-80">Colore base</p>
-              <p className="font-display text-xl">{harmony.colors.length} abbinamenti</p>
+              <p className="font-display text-xl capitalize">{advice.baseName}</p>
+              <p className="text-xs uppercase opacity-80 mt-0.5">{selected || customHex}</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {harmony.colors.map((c) => (
-                <div key={c.name} className="rounded-xl overflow-hidden border border-cream-200">
-                  <div className="h-16" style={{ backgroundColor: c.hex }} />
-                  <div className="p-2.5 bg-cream-50">
-                    <p className="text-sm font-medium text-cream-900 capitalize">{c.name}</p>
-                    <p className="text-[11px] text-cream-500 uppercase">{c.hex}</p>
-                  </div>
+            {advice.twoColor.length > 0 && (
+              <section className="mt-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-cream-600 mb-2">Abbinamenti a 2 colori</h3>
+                <div className="space-y-2.5">
+                  {advice.twoColor.map((m, i) => (
+                    <div key={`due-${i}`} className="rounded-xl overflow-hidden border border-cream-200">
+                      <div className="flex h-14">
+                        <div className="flex-1" style={{ backgroundColor: selected || customHex }} />
+                        {m.colors.map((c) => (
+                          <div key={c.hex} className="flex-1" style={{ backgroundColor: c.hex }} />
+                        ))}
+                      </div>
+                      <div className="p-2.5 bg-cream-50">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-terracotta-700">{m.category}</span>
+                          {m.colors.map((c) => (
+                            <span key={c.hex} className="text-sm font-medium text-cream-900 capitalize">
+                              {c.name} <span className="text-[11px] text-cream-500 uppercase">{c.hex}</span>
+                            </span>
+                          ))}
+                        </div>
+                        <p className="text-xs text-cream-700 mt-1 leading-relaxed">{m.reason}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </section>
+            )}
 
-            <p className="text-sm text-cream-700 mt-4 leading-relaxed">{harmony.description}</p>
+            {advice.threeColor.length > 0 && (
+              <section className="mt-5">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-cream-600 mb-2">Abbinamenti a 3 colori</h3>
+                <div className="space-y-2.5">
+                  {advice.threeColor.map((m, i) => (
+                    <div key={`tre-${i}`} className="rounded-xl overflow-hidden border border-cream-200">
+                      <div className="flex h-14">
+                        <div className="flex-1" style={{ backgroundColor: selected || customHex }} />
+                        {m.colors.map((c) => (
+                          <div key={c.hex} className="flex-1" style={{ backgroundColor: c.hex }} />
+                        ))}
+                      </div>
+                      <div className="p-2.5 bg-cream-50">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-semibold text-terracotta-700">{m.category}</span>
+                          <span className="text-sm font-medium text-cream-900 capitalize">
+                            {m.colors.map((c) => c.name).join(' + ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-cream-500 uppercase">{m.colors.map((c) => c.hex).join(' · ')}</p>
+                        <p className="text-xs text-cream-700 mt-1 leading-relaxed">{m.reason}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <p className="text-sm text-cream-700 mt-4 leading-relaxed">
+              Combinazioni calcolate con il cerchio cromatico di Itten: prima le armonie più equilibrate, poi i contrasti. Regole indicative: anche gli accostamenti creativi sono validi quando vi riconosci.
+            </p>
           </div>
         )}
 
