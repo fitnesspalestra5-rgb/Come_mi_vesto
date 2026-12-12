@@ -17,6 +17,7 @@ export const NAMED_COLORS: NamedColor[] = [
   { name: 'corallo', hex: '#db8e78' },
   { name: 'rosa', hex: '#d9a9a0' },
   { name: 'bordeaux', hex: '#5f2b22' },
+  { name: 'rubino', hex: '#800020' },
   { name: 'oliva', hex: '#85934a' },
   { name: 'verde', hex: '#4f7a4f' },
   { name: 'salvia', hex: '#bcc989' },
@@ -115,6 +116,7 @@ export interface ColorAdvice {
 }
 
 const NEUTRAL_SATURATION = 0.15;
+const MAX_HARMONY_COLORS = 8;
 
 function classify(hex: string): ClassedColor {
   const { h, s, l } = hslOf(hex);
@@ -173,7 +175,7 @@ function candidateScore(base: ClassedColor, c: ClassedColor): number | null {
 function specialAdjustment(baseName: string, c: ClassedColor): number {
   const name = c.color.name;
   if (baseName === 'nero') {
-    const preferred = ['bianco', 'crema', 'grigio', 'antracite', 'cammello', 'bordeaux', 'verde', 'sabbia'];
+    const preferred = ['bianco', 'crema', 'grigio', 'antracite', 'cammello', 'bordeaux', 'verde', 'sabbia', 'rubino', 'mattone', 'rosso'];
     if (preferred.includes(name)) return 45;
     // Blu navy e marrone medio col nero: meglio evitare.
     if (name === 'blu') return -55;
@@ -212,6 +214,15 @@ function kindCount(list: ColorKind[], kind: ColorKind): number {
 
 function pairReason(base: ClassedColor, c: ClassedColor): string {
   const dh = base.neutral || c.neutral ? null : hueDistance(base.h, c.h);
+  if (base.color.name === 'nero' && (c.color.name === 'rosso' || c.color.name === 'rubino')) {
+    return 'Contrasto deciso, moderno e vivace: il rosso risalta pienamente sul nero.';
+  }
+  if (base.color.name === 'nero' && c.color.name === 'bordeaux') {
+    return 'Combinazione elegante e raffinata: il bordeaux scuro arricchisce il nero senza accenderlo.';
+  }
+  if (base.color.name === 'nero' && c.color.name === 'mattone') {
+    return 'Alternativa creativa al rosso: tono caldo e terroso su fondo nero.';
+  }
   if (dh !== null && dh >= 160 && dh <= 200) {
     return 'Complementari nel cerchio di Itten: opposite in tonalità, si valorizzano a vicenda.';
   }
@@ -248,7 +259,8 @@ export function suggestPairings(baseHex: string): ColorAdvice {
     .map((x) => ({ ...x, score: x.score + specialAdjustment(baseName, x.c) }))
     .sort((a, b) => b.score - a.score);
 
-  // --- Abbinamenti a 2 colori: il miglior candidato per ciascuna categoria ---
+  // --- Abbinamenti a 2 colori: il miglior candidato per ciascuna categoria,
+  // poi ulteriori candidati finché non si raggiunge il massimo di 8 ---
   const twoColor: ColorMatch[] = [];
   const usedTwo = new Set<string>();
   for (const [key, label] of Object.entries(PAIR_LABELS)) {
@@ -265,14 +277,25 @@ export function suggestPairings(baseHex: string): ColorAdvice {
       score: best.score,
     });
   }
+  for (const { c, score } of candidates) {
+    if (twoColor.length >= MAX_HARMONY_COLORS) break;
+    if (usedTwo.has(c.color.hex)) continue;
+    usedTwo.add(c.color.hex);
+    twoColor.push({
+      category: PAIR_LABELS[[base.kind, c.kind].sort().join('|')] ?? 'Abbinamento',
+      colors: [c.color],
+      reason: pairReason(base, c),
+      score,
+    });
+  }
   twoColor.sort((a, b) => b.score - a.score);
 
   // --- Abbinamenti a 3 colori: base + toni d'appoggio, con un colore vivace ---
   const threeColor: ColorMatch[] = [];
-  const schemes: { label: string; needed: [ColorKind, ColorKind] }[] = [
-    { label: 'Chiaro + scuro + vivace', needed: ['chiaro', 'scuro'] },
-    { label: 'Chiaro + chiaro + vivace', needed: ['chiaro', 'chiaro'] },
-    { label: 'Scuro + scuro + vivace', needed: ['scuro', 'scuro'] },
+  const schemes: { label: string; needed: [ColorKind, ColorKind, ColorKind] }[] = [
+    { label: 'Chiaro + scuro + vivace', needed: ['chiaro', 'scuro', 'vivace'] },
+    { label: 'Chiaro + chiaro + vivace', needed: ['chiaro', 'chiaro', 'vivace'] },
+    { label: 'Scuro + scuro + vivace', needed: ['scuro', 'scuro', 'vivace'] },
   ];
   const usedThree = new Set<string>(usedTwo);
 
