@@ -37,7 +37,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const analysisRef = useRef(0);
-  const { user } = useAuth();
+  const { user, ensureUser } = useAuth();
 
   useEffect(() => {
     if (editing) {
@@ -108,9 +108,11 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
     setBusy(true);
     setError(null);
     try {
-      if (!user) throw new Error('Sessione non valida. Accedi di nuovo.');
+      // Attende che la sessione sia realmente pronta: la recupera o la rinnova se necessario.
+      const confirmedUser = user ?? (await ensureUser());
+      if (!confirmedUser) throw new Error('Connessione in corso: la sessione non è ancora pronta. Riprova tra un istante.');
       const imagePath = pickedFile
-        ? await uploadGarmentImage(await compressImage(pickedFile), user.id)
+        ? await uploadGarmentImage(await compressImage(pickedFile), confirmedUser.id)
         : (editing?.image_path ?? null);
       const categoryLabel = CATEGORIES.find((c) => c.value === category)?.label ?? category;
       const payload = {
@@ -129,7 +131,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
       if (editing) {
         await updateGarment(editing.id, payload);
       } else {
-        await insertGarment(user.id, payload);
+        await insertGarment(confirmedUser.id, payload);
       }
       onSaved();
       onClose();
