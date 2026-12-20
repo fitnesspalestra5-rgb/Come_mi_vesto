@@ -20,12 +20,13 @@
 
 ## Decisions, constraints & rationale
 
-- Backend: Supabase (Auth + Postgres DB + Storage); access via **anonymous sign-ins** in background. Dashboard setting "Allow Anonymous Sign-ins" must be enabled (not possible via tools; user must do it in Supabase dashboard). Local fix in `supabase/config.toml` already applied.
-- Save-flow fix (recent): saving previously checked only the in-memory `user` and failed with «Sessione non valida. Accedi di nuovo» if session wasn't ready or token expired. Now `src/lib/auth.tsx` exposes a session-ensure function (verify session with Supabase → explicit renewal → new anonymous sign-in only as last resort) and `src/components/GarmentForm.tsx` awaits it before saving. Existing anonymous user is always recovered before creating a new one, preserving saved items.
-- Error message on truly unavailable session (e.g. offline) now invites retry instead of requesting login.
+- Backend: Supabase (Auth + Postgres DB + Storage); access via **anonymous sign-ins** in background. Dashboard setting "Allow Anonymous Sign-ins" must be enabled (not possible via tools; user must do it). Local fix in `supabase/config.toml` already applied.
+- Save-flow fix: `src/lib/auth.tsx` exposes a session-ensure function (verify session with Supabase → explicit renewal → new anonymous sign-in only as last resort); `src/components/GarmentForm.tsx` awaits it before saving. Existing anonymous user always recovered before creating a new one.
+- Error message on truly unavailable session (e.g. offline) invites retry instead of requesting login.
+- **Aggiungi capo simplified to a manual archive, no Gemini/AI in the form**: fields = fotografia (now optional), nome (optional; auto-generated from category+color if empty), colori (manual color picker, no auto-detection from photo), categoria, stagione, materiale, sezione Avatar, NOTE (optional, empty allowed). Required only: categoria, stagione, materiale, sezione avatar.
+- **Crea Outfit AI grounding (verified)**: page passes the real garment list read from the user's DB to the server function; Gemini is instructed to use only listed garments; app-side validation discards any AI-returned reference to non-existent garments before mounting the outfit.
 - RLS policies verified correct and left unchanged: rows tied to `user_id`, photos in private bucket with per-user path prefixes; nothing public.
-- NOTE field in garment form is optional: can be left completely empty, no validation error, saved as empty/null per existing DB structure; other required fields stay required.
-- Hard constraints: never delete/alter existing garments, photos, DB structure (unless strictly necessary), API keys or Gemini secrets; don't touch Outfit, Colori, Meteo or other sections.
+- Hard constraints: never delete/alter existing garments, photos, DB structure, API keys or Gemini secrets; don't touch Outfit, Colori, Meteo or other sections.
 - No credentials hardcoded; on session loss wardrobe items and photo URLs are cleared from screen.
 - Known limitation: a new anonymous session on a device without the previous session cannot recover old wardrobe/photos/favorites (tied to original anonymous `user_id`).
 - Users with the PWA installed must remove and re-add to Home Screen to see updated icons.
@@ -33,7 +34,7 @@
 
 ## Open questions & assumptions
 
-- End-to-end save test (garment + photo, with NOTE empty) not executable in the work environment (keys unavailable in terminal); type checks, build, Supabase protection checks and DB schema verification passed. User must verify the save tap in preview/published app.
+- End-to-end save test (garment + optional photo, NOTE empty) not executable in work environment; type checks, build, diagnostics and DB schema verification passed. User must tap "Salva" in preview/published app.
 - Confirmation still pending that anonymous sign-ins are enabled on the linked Supabase project's dashboard.
 - Persistence behavior of anonymous sessions across installs/refreshes unconfirmed.
 - Weather API / outfit recommendation logic not documented.

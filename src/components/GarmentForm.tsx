@@ -5,7 +5,7 @@ import { CATEGORIES, GARMENT_MATERIALS, GARMENT_SEASONS } from '@/lib/types';
 import { insertGarment, updateGarment } from '@/lib/garments';
 import { Banner } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { compressImage, extractGarmentColors, uploadGarmentImage } from '@/lib/images';
+import { compressImage, uploadGarmentImage } from '@/lib/images';
 import { GarmentColorPicker } from '@/components/GarmentColorPicker';
 
 interface Props {
@@ -26,6 +26,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
   const fileInputRefs = [cameraInputRef, galleryInputRef, fileInputRef];
 
   const [preview, setPreview] = useState<string | null>(null);
+  const [name, setName] = useState('');
   const [category, setCategory] = useState('');
   const [palette, setPalette] = useState<GarmentColor[]>([]);
   const [notes, setNotes] = useState('');
@@ -35,12 +36,11 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickedFile, setPickedFile] = useState<File | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const analysisRef = useRef(0);
   const { user, ensureUser } = useAuth();
 
   useEffect(() => {
     if (editing) {
+      setName(editing.name ?? '');
       setCategory(editing.category);
       setPalette(initialPalette(editing));
       setNotes(editing.notes ?? '');
@@ -70,30 +70,6 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
     setPreview(URL.createObjectURL(file));
     setPickedFile(file);
     setError(null);
-    void detectColors(file);
-  };
-
-  const detectColors = async (file: File) => {
-    const requestId = ++analysisRef.current;
-    const isCurrent = () => requestId === analysisRef.current;
-    setAnalyzing(true);
-    try {
-      const colors = await extractGarmentColors(await compressImage(file));
-      if (!isCurrent()) return;
-      if (colors.length === 0) {
-        setPalette([]);
-        setError('Non riesco a leggere i colori da questa foto. Prova con una foto più chiara.');
-        return;
-      }
-      setPalette(colors);
-    } catch {
-      if (isCurrent()) {
-        setPalette([]);
-        setError('Non riesco a leggere i colori da questa foto. Prova con una foto più chiara.');
-      }
-    } finally {
-      if (isCurrent()) setAnalyzing(false);
-    }
   };
 
   const save = async () => {
@@ -116,7 +92,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
         : (editing?.image_path ?? null);
       const categoryLabel = CATEGORIES.find((c) => c.value === category)?.label ?? category;
       const payload = {
-        name: editing?.name ?? `${categoryLabel} ${palette[0].name}`,
+        name: name.trim() || `${categoryLabel} ${palette[0].name}`,
         category,
         color: palette.map((c) => c.name).join(', '),
         color_hex: palette[0].hex,
@@ -199,7 +175,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
           <div className="rounded-xl border-2 border-dashed border-cream-300 bg-cream-50 p-4 mb-4 flex flex-col items-center gap-3">
             <Camera size={32} className="text-terracotta-500" />
             <span className="text-sm font-medium text-cream-700">Aggiungi una foto del capo</span>
-            <span className="text-xs text-cream-500 text-center">I colori vengono riconosciuti automaticamente dalla foto</span>
+            <span className="text-xs text-cream-500 text-center">Facoltativa: puoi archiviare il capo anche senza foto</span>
             <div className="flex gap-2 w-full mt-1">
               <button onClick={() => cameraInputRef.current?.click()} className="btn-primary flex-1 text-xs">
                 <Camera size={15} /> Scatta foto
@@ -214,10 +190,18 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
           </div>
         )}
 
-        {analyzing && <div className="mb-3"><Banner tone="info">Riconosco i colori dalla foto…</Banner></div>}
         {error && <div className="mb-3"><Banner tone="warn">{error}</Banner></div>}
 
         <div className="space-y-3">
+          <div>
+            <label className="label">Nome</label>
+            <input
+              className="input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Es. Maglia rossa lino (facoltativo)"
+            />
+          </div>
           <div>
             <label className="label">Colori</label>
             <GarmentColorPicker palette={palette} onChange={setPalette} />
@@ -262,7 +246,7 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
 
         <div className="flex gap-2 mt-5">
           <button onClick={onClose} className="btn-ghost flex-1">Annulla</button>
-          <button onClick={save} disabled={busy || analyzing} className="btn-primary flex-1">
+          <button onClick={save} disabled={busy} className="btn-primary flex-1">
             {busy ? 'Salvo…' : <>Salva <Check size={16} /></>}
           </button>
         </div>
