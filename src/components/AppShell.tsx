@@ -1,4 +1,4 @@
-import { LogOut, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useRouter } from '@/lib/router';
 import { BottomNav } from '@/components/BottomNav';
@@ -13,7 +13,6 @@ import { BG } from '@/lib/backgrounds';
 
 export function AppShell() {
   const { route, navigate } = useRouter();
-  const { user, signOut } = useAuth();
 
   return (
     <div className="min-h-screen bg-gradient-warm">
@@ -39,14 +38,6 @@ export function AppShell() {
             >
               <Settings size={18} />
             </button>
-            {user && (
-              <>
-                {user.email && <span className="text-xs text-cream-600 truncate max-w-[140px]">{user.email}</span>}
-                <button onClick={signOut} className="p-2 rounded-lg text-cream-600 hover:bg-cream-100" aria-label="Esci">
-                  <LogOut size={18} />
-                </button>
-              </>
-            )}
           </div>
         </div>
 

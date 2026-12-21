@@ -39,10 +39,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logAuthError('accesso anonimo automatico', anonymousError);
         return;
       }
-      if (!anonymousData.session) {
-        console.error('[Supabase Auth] Accesso anonimo senza sessione restituita.');
-        return;
-      }
       setSession(anonymousData.session);
     };
 
@@ -63,7 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Prima di un salvataggio: verifica la sessione sul server (rinnova il token
   // scaduto), poi prova il rinnovo esplicito e solo come ultima istanza crea
   // un nuovo accesso anonimo, così i capi esistenti restano collegati.
-  const ensureUser = async (): Promise<User | null> => {
+  // In caso di fallimento solleva un errore con un messaggio chiaro e azionabile.
+  const ensureUser = async (): Promise<User> => {
     const { data: fresh, error: freshError } = await supabase.auth.getUser();
     if (!freshError && fresh.user) return fresh.user;
 
@@ -81,8 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(anonData.session);
       return anonData.session.user;
     }
-    logAuthError('ripristino della sessione prima del salvataggio', freshError ?? anonError ?? { message: 'nessuna sessione disponibile' });
-    return null;
+    const cause = freshError ?? anonError;
+    logAuthError('ripristino della sessione prima del salvataggio', cause ?? { message: 'nessuna sessione disponibile' });
+    throw new Error(sessionUnavailableMessage(cause));
   };
 
   return (
@@ -97,6 +95,18 @@ function logAuthError(stage: string, error: { message: string; code?: string }) 
     message: error.message,
     code: error.code,
   });
+}
+
+// Messaggio comprensibile in base alla causa reale del fallimento.
+function sessionUnavailableMessage(error?: { message?: string; code?: string }): string {
+  const message = (error?.message ?? '').toLowerCase();
+  if (message.includes('anonymous') || message.includes('anonymous sign-ins')) {
+    return 'L\'accesso automatico non è abilitato su Supabase: attiva "Allow anonymous sign-ins" nel pannello Supabase (Authentication → Sign In) e riprova.';
+  }
+  if (message.includes('failed to fetch') || message.includes('network')) {
+    return 'Connessione a Supabase non riuscita. Controlla la rete e riprova.';
+  }
+  return 'Sessione non disponibile in questo momento. Controlla la connessione e riprova.';
 }
 
 export function useAuth(): AuthContextValue {

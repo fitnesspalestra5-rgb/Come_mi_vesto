@@ -86,7 +86,6 @@ export function GarmentForm({ editing, onClose, onSaved }: Props) {
     try {
       // Attende che la sessione sia realmente pronta: la recupera o la rinnova se necessario.
       const confirmedUser = user ?? (await ensureUser());
-      if (!confirmedUser) throw new Error('Connessione in corso: la sessione non è ancora pronta. Riprova tra un istante.');
       const imagePath = pickedFile
         ? await uploadGarmentImage(await compressImage(pickedFile), confirmedUser.id)
         : (editing?.image_path ?? null);
