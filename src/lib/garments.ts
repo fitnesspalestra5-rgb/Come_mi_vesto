@@ -23,7 +23,7 @@ export function useGarments() {
       setGarments([]);
       setError(
         needsRecovery
-          ? 'Accesso non attivo su questo dispositivo: apri Impostazioni e usa «Recupera l'accesso» per ricevere un link via email e ritrovare tutti i tuoi capi.'
+          ? "Accesso non attivo su questo dispositivo: apri Impostazioni e usa «Recupera l'accesso» per ricevere un link via email e ritrovare tutti i tuoi capi."
           : null
       );
       setLoading(false);
