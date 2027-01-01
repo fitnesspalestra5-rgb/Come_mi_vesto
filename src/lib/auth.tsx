@@ -5,21 +5,27 @@ import { supabase } from '@/lib/supabase';
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
-  signOut: () => Promise<void>;
+  /** Vero quando non c'è nessuna sessione recuperabile: serve il recupero accesso. */
+  needsRecovery: boolean;
+  /** Invia un link di accesso all'email dell'account esistente. */
+  sendRecoveryLink: (email: string) => Promise<string | null>;
   /** Restituisce un utente valido, ripristinando o rinnovando la sessione se serve. */
-  ensureUser: () => Promise<User | null>;
+  ensureUser: () => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [needsRecovery, setNeedsRecovery] = useState(false);
 
   useEffect(() => {
     let active = true;
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      if (active) setSession(newSession);
+      if (!active) return;
+      setSession(newSession);
+      if (newSession) setNeedsRecovery(false);
     });
 
     const initializeSession = async () => {
@@ -32,14 +38,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(data.session);
         return;
       }
-
-      const { data: anonymousData, error: anonymousError } = await supabase.auth.signInAnonymously();
-      if (!active) return;
-      if (anonymousError) {
-        logAuthError('accesso anonimo automatico', anonymousError);
-        return;
-      }
-      setSession(anonymousData.session);
+      // Nessuna sessione salvata: non si creano nuovi utenti. Serve il
+      // recupero dell'accesso all'account esistente tramite email.
+      setNeedsRecovery(true);
     };
 
     void initializeSession();
@@ -50,16 +51,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) logAuthError('disconnessione', error);
-    setSession(null);
+  // Recupero accesso: invia un link all'email dell'account esistente.
+  // Apre il link sul telefono ripristina la sessione, senza creare account.
+  const sendRecoveryLink = async (email: string): Promise<string | null> => {
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) return 'Inserisci un indirizzo email valido.';
+    const { error } = await supabase.auth.signInWithOtp({ email: trimmed });
+    if (error) {
+      logAuthError('invio del link di accesso', error);
+      return 'Invio non riuscito. Controlla la connessione e riprova.';
+    }
+    return null;
   };
 
   // Prima di un salvataggio: verifica la sessione sul server (rinnova il token
-  // scaduto), poi prova il rinnovo esplicito e solo come ultima istanza crea
-  // un nuovo accesso anonimo, così i capi esistenti restano collegati.
-  // In caso di fallimento solleva un errore con un messaggio chiaro e azionabile.
+  // scaduto). Non crea mai nuovi utenti: se la sessione non è recuperabile
+  // solleva un errore con un messaggio chiaro e azionabile.
   const ensureUser = async (): Promise<User> => {
     const { data: fresh, error: freshError } = await supabase.auth.getUser();
     if (!freshError && fresh.user) return fresh.user;
@@ -73,40 +80,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
-    if (!anonError && anonData.session?.user) {
-      setSession(anonData.session);
-      return anonData.session.user;
-    }
-    const cause = freshError ?? anonError;
-    logAuthError('ripristino della sessione prima del salvataggio', cause ?? { message: 'nessuna sessione disponibile' });
-    throw new Error(sessionUnavailableMessage(cause));
+    logAuthError('ripristino della sessione prima del salvataggio', freshError ?? undefined);
+    throw new Error(sessionUnavailableMessage(freshError ?? undefined));
   };
 
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, signOut, ensureUser }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, needsRecovery, sendRecoveryLink, ensureUser }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-function logAuthError(stage: string, error: { message: string; code?: string }) {
+function logAuthError(stage: string, error?: { message?: string; code?: string }) {
   console.error(`[Supabase Auth] ${stage}:`, {
-    message: error.message,
-    code: error.code,
+    message: error?.message ?? 'sconosciuto',
+    code: error?.code,
   });
 }
 
 // Messaggio comprensibile in base alla causa reale del fallimento.
 function sessionUnavailableMessage(error?: { message?: string; code?: string }): string {
   const message = (error?.message ?? '').toLowerCase();
-  if (message.includes('anonymous') || message.includes('anonymous sign-ins')) {
-    return 'L\'accesso automatico non è abilitato su Supabase: attiva "Allow anonymous sign-ins" nel pannello Supabase (Authentication → Sign In) e riprova.';
-  }
   if (message.includes('failed to fetch') || message.includes('network')) {
     return 'Connessione a Supabase non riuscita. Controlla la rete e riprova.';
   }
-  return 'Sessione non disponibile in questo momento. Controlla la connessione e riprova.';
+  return 'Sessione scaduta. Usa il recupero accesso in alto per ricevere un link via email e ripristinarla.';
 }
 
 export function useAuth(): AuthContextValue {
