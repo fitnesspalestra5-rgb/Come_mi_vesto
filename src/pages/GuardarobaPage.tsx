@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Search, Shirt, Plus, AlertTriangle, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from '@/lib/router';
+import { useAuth } from '@/lib/auth';
 import { useGarments, deleteGarment, toggleFavorite, type GarmentWithUrl } from '@/lib/garments';
 import { CATEGORIES } from '@/lib/types';
 import { GarmentCard } from '@/components/GarmentCard';
@@ -13,6 +14,7 @@ const PAGE_SIZE = 12;
 export function GuardarobaPage() {
   const { params } = useRouter();
   const { garments, loading, error, reload } = useGarments();
+  const { needsRecovery } = useAuth();
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [colorFilter, setColorFilter] = useState<string>('all');
@@ -119,7 +121,15 @@ export function GuardarobaPage() {
           <p className="text-center text-cream-600 py-10">Caricamento…</p>
         ) : filtered.length === 0 ? (
           garments.length === 0 ? (
-            <EmptyState icon={<Shirt size={28} />} title="Il guardaroba è vuoto" hint="Aggiungi il primo capo fotografandolo." />
+            needsRecovery ? (
+              <EmptyState
+                icon={<Shirt size={28} />}
+                title="Accesso da ripristinare"
+                hint="Apri Impostazioni e usa «Recupera l'accesso» con la tua email: i tuoi 25 capi sono al sicuro e torneranno visibili."
+              />
+            ) : (
+              <EmptyState icon={<Shirt size={28} />} title="Il guardaroba è vuoto" hint="Aggiungi il primo capo fotografandolo." />
+            )
           ) : (
             <EmptyState icon={<Search size={28} />} title="Nessun capo trovato" hint="Modifica la ricerca o i filtri." />
           )
