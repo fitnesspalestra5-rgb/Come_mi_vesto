@@ -11,7 +11,7 @@ export interface GarmentWithUrl extends Garment {
 export type GarmentInput = Omit<Garment, 'id' | 'user_id' | 'created_at'>;
 
 export function useGarments() {
-  const { user, needsRecovery } = useAuth();
+  const { user } = useAuth();
   const userId = user?.id;
   const [garments, setGarments] = useState<GarmentWithUrl[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,11 +21,7 @@ export function useGarments() {
     setLoading(true);
     if (!userId) {
       setGarments([]);
-      setError(
-        needsRecovery
-          ? "Accesso non attivo su questo dispositivo: apri Impostazioni e usa «Recupera l'accesso» per ricevere un link via email e ritrovare tutti i tuoi capi."
-          : null
-      );
+      setError(null);
       setLoading(false);
       return;
     }
@@ -41,7 +37,7 @@ export function useGarments() {
       setGarments(await withSignedUrls((data ?? []) as Garment[]));
     }
     setLoading(false);
-  }, [userId, needsRecovery]);
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) {

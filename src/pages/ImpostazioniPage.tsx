@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Save, Upload, ShieldCheck, Download, AlertTriangle, MailCheck } from 'lucide-react';
+import { Save, Upload, ShieldCheck, Download, AlertTriangle } from 'lucide-react';
 import { PageHeader, Banner, Spinner } from '@/components/ui';
 import { useGarments } from '@/lib/garments';
 import { useAuth } from '@/lib/auth';
@@ -24,11 +24,6 @@ type Message = { tone: 'info' | 'warn' | 'error'; text: string } | null;
 
 export function ImpostazioniPage() {
   const { garments, reload } = useGarments();
-  const { needsRecovery, recoveryNotice, sendRecoveryLink } = useAuth();
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [recoverySent, setRecoverySent] = useState(false);
-  const [recoveryError, setRecoveryError] = useState<string | null>(null);
-  const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pending, setPending] = useState<PendingBackup | null>(null);
@@ -90,57 +85,12 @@ export function ImpostazioniPage() {
     }
   };
 
-  const handleSendRecovery = async () => {
-    setRecoveryBusy(true);
-    setRecoveryError(null);
-    const err = await sendRecoveryLink(recoveryEmail);
-    if (err) setRecoveryError(err);
-    else setRecoverySent(true);
-    setRecoveryBusy(false);
-  };
-
   return (
     <div className="relative min-h-screen pb-24">
       <PageHeader title="Impostazioni" subtitle="Backup, ripristino e account" />
 
       <div className="px-5 space-y-4">
         {message && <Banner tone={message.tone}>{message.text}</Banner>}
-
-        {needsRecovery && (
-          <section className="card p-5 space-y-3 border-terracotta-300">
-            <div className="flex items-center gap-2 text-cream-900">
-              <MailCheck size={18} className="text-terracotta-600" />
-              <h2 className="font-display text-lg">Recupera l'accesso</h2>
-            </div>
-            {recoveryNotice && <Banner tone="warn">{recoveryNotice}</Banner>}
-            <p className="text-sm text-cream-700">
-              Inserisci l'email del tuo account: ti invieremo un link per ripristinare l'accesso e ritrovare
-              tutti i tuoi capi. Nessun account nuovo viene creato.
-            </p>
-            {recoverySent ? (
-              <Banner tone="info">
-                Link inviato! Apri la email nel telefono e tieni premuto sul collegamento, poi scegli «Apri in
-                Safari»: la sessione verrà salvata proprio dove vive l'app installata.
-              </Banner>
-            ) : (
-              <>
-                <input
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  className="input"
-                  placeholder="la-tua-email@esempio.com"
-                  value={recoveryEmail}
-                  onChange={(e) => setRecoveryEmail(e.target.value)}
-                />
-                {recoveryError && <Banner tone="warn">{recoveryError}</Banner>}
-                <button onClick={handleSendRecovery} disabled={recoveryBusy} className="btn-primary w-full disabled:opacity-60">
-                  {recoveryBusy ? <Spinner /> : <MailCheck size={18} />} Invia link di accesso
-                </button>
-              </>
-            )}
-          </section>
-        )}
 
         <section className="card p-5 space-y-3">
           <div className="flex items-center gap-2 text-cream-900">
