@@ -24,7 +24,7 @@ type Message = { tone: 'info' | 'warn' | 'error'; text: string } | null;
 
 export function ImpostazioniPage() {
   const { garments, reload } = useGarments();
-  const { needsRecovery, sendRecoveryLink } = useAuth();
+  const { needsRecovery, recoveryNotice, sendRecoveryLink } = useAuth();
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [recoverySent, setRecoverySent] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
@@ -112,12 +112,16 @@ export function ImpostazioniPage() {
               <MailCheck size={18} className="text-terracotta-600" />
               <h2 className="font-display text-lg">Recupera l'accesso</h2>
             </div>
+            {recoveryNotice && <Banner tone="warn">{recoveryNotice}</Banner>}
             <p className="text-sm text-cream-700">
               Inserisci l'email del tuo account: ti invieremo un link per ripristinare l'accesso e ritrovare
               tutti i tuoi capi. Nessun account nuovo viene creato.
             </p>
             {recoverySent ? (
-              <Banner tone="info">Link inviato! Apri la email e tocca il collegamento per ripristinare l'accesso.</Banner>
+              <Banner tone="info">
+                Link inviato! Apri la email nel telefono e tieni premuto sul collegamento, poi scegli «Apri in
+                Safari»: la sessione verrà salvata proprio dove vive l'app installata.
+              </Banner>
             ) : (
               <>
                 <input
