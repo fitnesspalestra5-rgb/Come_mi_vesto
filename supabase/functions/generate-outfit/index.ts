@@ -36,6 +36,14 @@ Deno.serve(async (req: Request) => {
       "Sei uno stylist personale esperto. Componi un outfit usando SOLO i capi elencati, senza inventarne altri e senza citare capi mancanti. " +
       "Valuta ogni abbinamento per: occasione, coordinamento dei colori (evita accostamenti che stonano), tipologia dei capi (sopra, sotto, eventuale esterno, scarpe, accessori), stagione e materiale coerenti, compatibilità tra gli indumenti. " +
       "Ogni capo va usato al massimo una volta. Se i capi sono pochi, usa quelli disponibili anche se l'outfit è incompleto. " +
+      "Non riproporre la stessa combinazione di capi già adatta a un'altra occasione se esistono alternative nel guardaroba altrettanto adatte: varia la selezione tra occasioni diverse quando puoi. " +
+      "Criteri per occasione (segui il più pertinente):\n" +
+      "- LAVORO: privilegia abbigliamento professionale, pratico e curato; evita completi da cerimonia e capi eccessivamente eleganti, salvo che non ci siano alternative adatte.\n" +
+      "- CERIMONIA: privilegia gli abbinamenti più eleganti e formali disponibili.\n" +
+      "- TEMPO LIBERO: privilegia capi casual e comodi.\n" +
+      "- VACANZE: privilegia capi leggeri, adatti al viaggio e coerenti con la stagione.\n" +
+      "- SERATA: privilegia abbinamenti curati ed eleganti.\n" +
+      "- SPORT: usa ESCLUSIVAMENTE capi sportivi disponibili; se non ce ne sono, restituisci un outfit vuoto (items: []) con una reason che spiega che servono capi sportivi, senza forzare altri capi.\n" +
       "Occasione: " + (occasion || "tempo libero") + ". Contesto meteo: " + (weather || "non specificato") + ".\n\n" +
       "Capi disponibili:\n" + garmentsText + "\n\n" +
       "Restituisci SOLO un oggetto JSON: " +
